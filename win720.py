@@ -57,9 +57,11 @@ class Win720:
     def buy_Win720(
         self, 
         auth_ctrl: auth.AuthController,
-        username: str
+        username: str,
+        cnt: int,
     ) -> dict:
         assert isinstance(auth_ctrl, auth.AuthController)
+        assert isinstance(cnt, int) and 1 <= cnt <= 5
 
         jsessionid = auth_ctrl.get_current_session_id()
         
@@ -86,9 +88,9 @@ class Win720:
         if not extracted_num:
              return json.loads(parsed_ret)
 
-        orderNo, orderDate = self._doOrderRequest(auth_ctrl, win720_round, extracted_num)
+        orderNo, orderDate = self._doOrderRequest(auth_ctrl, win720_round, extracted_num, cnt)
         
-        body = json.loads(self._doConnPro(auth_ctrl, win720_round, extracted_num, username, orderNo, orderDate))
+        body = json.loads(self._doConnPro(auth_ctrl, win720_round, extracted_num, username, orderNo, orderDate, cnt))
 
         self._show_result(body)
         body['round'] = win720_round
@@ -153,8 +155,14 @@ class Win720:
 
         return res.text
 
-    def _doOrderRequest(self, auth_ctrl: auth.AuthController, win720_round: str, extracted_num: str) -> str:
-        payload = "ROUND={}&round={}&LT_EPSD={}&AUTO_SEL_SET=SA&SEL_CLASS=&SEL_NO={}&BUY_TYPE=M&BUY_CNT=5".format(win720_round, win720_round, win720_round, extracted_num)
+    def _doOrderRequest(self, auth_ctrl: auth.AuthController, win720_round: str, extracted_num: str, cnt: int) -> str:
+        payload = "ROUND={}&round={}&LT_EPSD={}&AUTO_SEL_SET=SA&SEL_CLASS=&SEL_NO={}&BUY_TYPE=M&BUY_CNT={}".format(
+            win720_round,
+            win720_round,
+            win720_round,
+            extracted_num,
+            cnt,
+        )
         headers = self._generate_req_headers(auth_ctrl)
 
         data = {
@@ -185,8 +193,33 @@ class Win720:
         except (json.JSONDecodeError, KeyError) as err:
              raise ValueError(f"Failed to parse doOrderRequest/decText: {res.text[:100]}...") from err
 
-    def _doConnPro(self, auth_ctrl: auth.AuthController, win720_round: str, extracted_num: str, username: str, orderNo: str, orderDate: str) -> str:
-        payload = "ROUND={}&FLAG=&BUY_KIND=01&BUY_NO={}&BUY_CNT=5&BUY_SET_TYPE=SA%2CSA%2CSA%2CSA%2CSA&BUY_TYPE=A%2CA%2CA%2CA%2CA%2C&CS_TYPE=01&orderNo={}&orderDate={}&TRANSACTION_ID=&WIN_DATE=&USER_ID={}&PAY_TYPE=&resultErrorCode=&resultErrorMsg=&resultOrderNo=&WORKING_FLAG=true&NUM_CHANGE_TYPE=&auto_process=N&set_type=SA&classnum=&selnum=&buytype=M&num1=&num2=&num3=&num4=&num5=&num6=&DSEC=34&CLOSE_DATE=&verifyYN=N&curdeposit=&curpay=5000&DROUND={}&DSEC=0&CLOSE_DATE=&verifyYN=N&lotto720_radio_group=on".format(win720_round,"".join([ "{}{}%2C".format(i,extracted_num) for i in range(1,6)])[:-3],orderNo, orderDate, username, win720_round)
+    def _doConnPro(
+        self,
+        auth_ctrl: auth.AuthController,
+        win720_round: str,
+        extracted_num: str,
+        username: str,
+        orderNo: str,
+        orderDate: str,
+        cnt: int,
+    ) -> str:
+        buy_numbers = "%2C".join(f"{i}{extracted_num}" for i in range(1, cnt + 1))
+        buy_set_type = "%2C".join(["SA"] * cnt)
+        buy_type = "%2C".join(["A"] * cnt) + "%2C"
+        current_pay = 1000 * cnt
+
+        payload = "ROUND={}&FLAG=&BUY_KIND=01&BUY_NO={}&BUY_CNT={}&BUY_SET_TYPE={}&BUY_TYPE={}&CS_TYPE=01&orderNo={}&orderDate={}&TRANSACTION_ID=&WIN_DATE=&USER_ID={}&PAY_TYPE=&resultErrorCode=&resultErrorMsg=&resultOrderNo=&WORKING_FLAG=true&NUM_CHANGE_TYPE=&auto_process=N&set_type=SA&classnum=&selnum=&buytype=M&num1=&num2=&num3=&num4=&num5=&num6=&DSEC=34&CLOSE_DATE=&verifyYN=N&curdeposit=&curpay={}&DROUND={}&DSEC=0&CLOSE_DATE=&verifyYN=N&lotto720_radio_group=on".format(
+            win720_round,
+            buy_numbers,
+            cnt,
+            buy_set_type,
+            buy_type,
+            orderNo,
+            orderDate,
+            username,
+            current_pay,
+            win720_round,
+        )
         headers = self._generate_req_headers(auth_ctrl)
         
         data = {
@@ -269,8 +302,10 @@ class Win720:
         result_data = {
             "data": "no winning data"
         }
-        latest_result = None
-        latest_round = -1
+        best_result = None
+        best_round = -1
+        best_status_priority = -1
+        latest_announced_round = self._get_latest_announced_round()
 
         try:
             api_url = "https://www.dhlottery.co.kr/mypage/selectMyLotteryledger.do"
@@ -293,6 +328,7 @@ class Win720:
                         for item in data["list"]:
                             purchased_date = item.get("eltOrdrDt", "-")
                             round_no = item.get("ltEpsdView", "")
+                            winning_date = item.get("epsdRflDt", "-")
                             money_raw = item.get("ltWnAmt", "0")
                             if money_raw is None:
                                 money_raw = "0"
@@ -311,9 +347,28 @@ class Win720:
                                 "round": round_no,
                                 "money": money,
                                 "purchased_date": purchased_date,
-                                "winning_date": item.get("epsdRflDt", "-"),
+                                "winning_date": winning_date,
+                                "status": "lost",
                                 "win720_details": []
                             }
+
+                            try:
+                                item_round = int(item.get("ltEpsd") or round_no)
+                            except (TypeError, ValueError):
+                                item_round = -1
+
+                            is_pending = common.is_draw_pending("win720", winning_date)
+                            if is_pending is None and item_round > 0 and latest_announced_round >= 0:
+                                is_pending = item_round > latest_announced_round
+
+                            if is_pending:
+                                result_status = "pending"
+                            elif money_value > 0:
+                                result_status = "won"
+                            else:
+                                result_status = "lost"
+
+                            result_data["status"] = result_status
                             
                             try:
                                 detail_url = "https://www.dhlottery.co.kr/mypage/lottery720select.do"
@@ -343,7 +398,10 @@ class Win720:
                                             except (ValueError, TypeError):
                                                 rank = 0
                                                 
-                                        status = "낙첨" if rank <= 0 else f"{rank}등"
+                                        if result_status == "pending":
+                                            status = "대기"
+                                        else:
+                                            status = "낙첨" if rank <= 0 else f"{rank}등"
                                         
                                         if ":" in info_cn:
                                             parts = info_cn.split(":")
@@ -398,17 +456,20 @@ class Win720:
                             except Exception as e:
                                 logger.error(f"[Error] Win720 detail error: {e}")
 
-                            try:
-                                item_round = int(item.get("ltEpsd") or round_no)
-                            except (TypeError, ValueError):
-                                item_round = -1
+                            status_priority = {
+                                "won": 2,
+                                "pending": 1,
+                                "lost": 0,
+                            }.get(result_status, 0)
 
-                            if money_value > 0:
-                                return result_data
-
-                            if latest_result is None or item_round > latest_round:
-                                latest_result = result_data
-                                latest_round = item_round
+                            if (
+                                best_result is None
+                                or item_round > best_round
+                                or (item_round == best_round and status_priority > best_status_priority)
+                            ):
+                                best_result = result_data
+                                best_round = item_round
+                                best_status_priority = status_priority
                             
                 except Exception as e:
                      logger.error(f"[Error] Win720 list process error: {e}")
@@ -416,7 +477,13 @@ class Win720:
         except Exception as e:
             logger.error(f"[Error] Win720 check error: {e}")
 
-        return latest_result or result_data
+        return best_result or result_data
+
+    def _get_latest_announced_round(self) -> int:
+        try:
+            return int(self._get_round()) - 1
+        except (TypeError, ValueError):
+            return -1
     
 
     def _show_result(self, body: dict) -> None:

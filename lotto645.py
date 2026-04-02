@@ -248,8 +248,10 @@ class Lotto645:
         result_data = {
             "data": "no winning data"
         }
-        latest_result = None
-        latest_round = -1
+        best_result = None
+        best_round = -1
+        best_status_priority = -1
+        latest_announced_round = self._get_latest_announced_round()
 
         try:
             api_url = "https://www.dhlottery.co.kr/mypage/selectMyLotteryledger.do"
@@ -284,6 +286,7 @@ class Lotto645:
                 round_no = item.get("ltEpsdView", "")
                 if "회" in round_no:
                     round_no = round_no.replace("회", "")
+                winning_date = item.get("epsdRflDt", "-")
 
                 money_raw = item.get("ltWnAmt", "0")
                 if money_raw is None:
@@ -300,9 +303,28 @@ class Lotto645:
                     "round": round_no,
                     "money": money,
                     "purchased_date": purchased_date,
-                    "winning_date": item.get("epsdRflDt", "-"),
+                    "winning_date": winning_date,
+                    "status": "lost",
                     "lotto_details": [] 
                 }
+
+                try:
+                    item_round = int(item.get("ltEpsd") or round_no)
+                except (TypeError, ValueError):
+                    item_round = -1
+
+                is_pending = common.is_draw_pending("lotto645", winning_date)
+                if is_pending is None and item_round > 0 and latest_announced_round >= 0:
+                    is_pending = item_round > latest_announced_round
+
+                if is_pending:
+                    result_status = "pending"
+                elif money_value > 0:
+                    result_status = "won"
+                else:
+                    result_status = "lost"
+
+                result_data["status"] = result_status
                 
                 detail_url = "https://www.dhlottery.co.kr/mypage/lotto645TicketDetail.do"
                 detail_params = {
@@ -331,13 +353,21 @@ class Lotto645:
                     for i, game in enumerate(game_dtl):
                         label = common.SLOTS[i] if i < len(common.SLOTS) else "?"
                         
-                        rank = game.get("rank", "0")
-                        status = "낙첨" if rank == "0" else f"{rank}등"
+                        rank_raw = game.get("rank", "0")
+                        try:
+                            rank_value = int(rank_raw)
+                        except (TypeError, ValueError):
+                            rank_value = 0
+
+                        if result_status == "pending":
+                            status = "대기"
+                        else:
+                            status = "낙첨" if rank_value <= 0 else f"{rank_value}등"
                         
                         nums = game.get("num", [])
                         formatted_nums = []
                         for num in nums:
-                            if num in win_num:
+                            if result_status != "pending" and num in win_num:
                                 formatted_nums.append(f"✨{num}")
                             else:
                                 formatted_nums.append(str(num))
@@ -353,17 +383,20 @@ class Lotto645:
                 except (requests.RequestException, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
                     logger.error(f"[Error] Detail parse error (url={detail_url}, params={detail_params}): {e}")
 
-                try:
-                    item_round = int(item.get("ltEpsd") or round_no)
-                except (TypeError, ValueError):
-                    item_round = -1
+                status_priority = {
+                    "won": 2,
+                    "pending": 1,
+                    "lost": 0,
+                }.get(result_status, 0)
 
-                if money_value > 0:
-                    return result_data
-
-                if latest_result is None or item_round > latest_round:
-                    latest_result = result_data
-                    latest_round = item_round
+                if (
+                    best_result is None
+                    or item_round > best_round
+                    or (item_round == best_round and status_priority > best_status_priority)
+                ):
+                    best_result = result_data
+                    best_round = item_round
+                    best_status_priority = status_priority
  
                             
         except (requests.RequestException, json.JSONDecodeError, KeyError) as e:
@@ -372,7 +405,13 @@ class Lotto645:
             logger.error(f"[Error] Unexpected Lotto check error: {e}")
             raise
 
-        return latest_result or result_data
+        return best_result or result_data
+
+    def _get_latest_announced_round(self) -> int:
+        try:
+            return int(self._get_round()) - 1
+        except (TypeError, ValueError):
+            return -1
     
 
     def _show_result(self, body: dict) -> None:

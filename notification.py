@@ -91,9 +91,12 @@ class Notification:
             else:
                 formatted_results = "상세 정보를 불러오지 못했습니다."
 
+            result_status = winning.get("status")
             is_winning = winning['money'] != "-" and winning['money'] != "0 원" and winning['money'] != "0"
             
-            if is_winning:
+            if result_status == "pending":
+                winning_message = f"로또 *{winning['round']}회* - 아직 추첨 전입니다 ⏳ (남은잔액 : {balance_str})"
+            elif is_winning:
                 winning_message = f"로또 *{winning['round']}회* - *{winning['money']}* 당첨 되었습니다 🎉 (남은잔액 : {balance_str})"
             else:
                 winning_message = f"로또 *{winning['round']}회* - 다음 기회에... 🫠 (남은잔액 : {balance_str})"
@@ -121,9 +124,12 @@ class Notification:
             else:
                 message_content = ""
 
+            result_status = winning.get("status")
             is_winning = winning['money'] != "-" and winning['money'] != "0 원" and winning['money'] != "0"
 
-            if is_winning:
+            if result_status == "pending":
+                message = f"{message_content}연금복권 *{winning['round']}회* - 아직 추첨 전입니다 ⏳ (남은잔액 : {balance_str})"
+            elif is_winning:
                 message = f"{message_content}연금복권 *{winning['round']}회* - *{winning['money']}* 당첨 되었습니다 🎉 (남은잔액 : {balance_str})"
             else:
                  message = f"{message_content}연금복권 *{winning['round']}회* - 다음 기회에... 🫠 (남은잔액 : {balance_str})"
