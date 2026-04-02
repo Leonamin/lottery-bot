@@ -1,19 +1,18 @@
 import requests
 import re
+from typing import Optional
 
 class Notification:
-    def send_lotto_buying_message(self, body: dict, webhook_url: str) -> None:
-        assert type(webhook_url) == str
-
+    def send_lotto_buying_message(self, body: dict, notification_target: Optional[dict]) -> None:
         result = body.get("result", {})
         if result.get("resultMsg", "FAILURE").upper() != "SUCCESS":  
             message = f"로또 구매 실패 (`{result.get('resultMsg', 'Unknown Error')}`) 남은잔액 : {body.get('balance', '확인불가')}"
-            self._send_discord_webhook(webhook_url, message)
+            self._send_notification(notification_target, message)
             return
 
         lotto_number_str = self.make_lotto_number_message(result["arrGameChoiceNum"])
         message = f"{result['buyRound']}회 로또 구매 완료 :moneybag: 남은잔액 : {body.get('balance', '확인불가')}\n```{lotto_number_str}```"
-        self._send_discord_webhook(webhook_url, message)
+        self._send_notification(notification_target, message)
 
     def make_lotto_number_message(self, lotto_number: list) -> str:
         assert type(lotto_number) == list
@@ -29,11 +28,11 @@ class Notification:
         
         return lotto_number
 
-    def send_win720_buying_message(self, body: dict, webhook_url: str) -> None:
+    def send_win720_buying_message(self, body: dict, notification_target: Optional[dict]) -> None:
         
         if body.get("resultCode") != '100':  
             message = f"연금복권 구매 실패 (`{body.get('resultMsg', 'Unknown Error')}`) 남은잔액 : {body.get('balance', '확인불가')}"
-            self._send_discord_webhook(webhook_url, message)
+            self._send_notification(notification_target, message)
             return       
 
         win720_round = body.get("round", "?")
@@ -49,7 +48,7 @@ class Notification:
             win720_number_str = self.make_win720_number_message(body.get("saleTicket"))
 
         message = f"{win720_round}회 연금복권 구매 완료 :moneybag: 남은잔액 : {body.get('balance', '확인불가')}\n```\n{win720_number_str}```"
-        self._send_discord_webhook(webhook_url, message)
+        self._send_notification(notification_target, message)
 
     def make_win720_number_message(self, win720_number: str) -> str:
         formatted_numbers = []
@@ -58,9 +57,8 @@ class Notification:
             formatted_numbers.append(formatted_number)
         return "\n".join(formatted_numbers)
 
-    def send_lotto_winning_message(self, winning: dict, webhook_url: str) -> None: 
+    def send_lotto_winning_message(self, winning: dict, notification_target: Optional[dict]) -> None: 
         assert type(winning) == dict
-        assert type(webhook_url) == str
 
         balance_str = winning.get('balance', '확인불가')
         try: 
@@ -100,15 +98,14 @@ class Notification:
             else:
                 winning_message = f"로또 *{winning['round']}회* - 다음 기회에... 🫠 (남은잔액 : {balance_str})"
 
-            self._send_discord_webhook(webhook_url, f"```ini\n{formatted_results}```\n{winning_message}")
+            self._send_notification(notification_target, f"```ini\n{formatted_results}```\n{winning_message}")
         except KeyError:
             message = f"로또 - 다음 기회에... 🫠 (남은잔액 : {balance_str})"
-            self._send_discord_webhook(webhook_url, message)
+            self._send_notification(notification_target, message)
             return
 
-    def send_win720_winning_message(self, winning: dict, webhook_url: str) -> None: 
+    def send_win720_winning_message(self, winning: dict, notification_target: Optional[dict]) -> None: 
         assert type(winning) == dict
-        assert type(webhook_url) == str
 
         balance_str = winning.get('balance', '확인불가')
         try:
@@ -131,15 +128,42 @@ class Notification:
             else:
                  message = f"{message_content}연금복권 *{winning['round']}회* - 다음 기회에... 🫠 (남은잔액 : {balance_str})"
 
-            self._send_discord_webhook(webhook_url, message)
+            self._send_notification(notification_target, message)
         except KeyError:
             message = f"연금복권 - 다음 기회에... 🫠 (남은잔액 : {balance_str})"
-            self._send_discord_webhook(webhook_url, message)
+            self._send_notification(notification_target, message)
 
-    def _send_discord_webhook(self, webhook_url: str, message: str) -> None:        
-        if not webhook_url:
-            print(f"[Info] Webhook URL not found. Message: {message}")
+    def _send_notification(self, notification_target: Optional[dict], message: str) -> None:
+        if not notification_target:
+            print(f"[Info] Notification target not found. Message: {message}")
             return
-        
-        payload = { "content": message }
-        requests.post(webhook_url, json=payload)
+
+        provider = notification_target.get("provider")
+
+        try:
+            if provider == "discord":
+                webhook_url = notification_target.get("webhook_url")
+                payload = {"content": message}
+                res = requests.post(webhook_url, json=payload, timeout=10)
+            elif provider == "slack":
+                webhook_url = notification_target.get("webhook_url")
+                payload = {"text": message}
+                res = requests.post(webhook_url, json=payload, timeout=10)
+            elif provider == "telegram":
+                bot_token = notification_target.get("bot_token")
+                chat_id = notification_target.get("chat_id")
+                res = requests.post(
+                    f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                    data={
+                        "chat_id": chat_id,
+                        "text": message,
+                    },
+                    timeout=10,
+                )
+            else:
+                print(f"[Warning] Unsupported notification provider: {provider}. Message: {message}")
+                return
+
+            res.raise_for_status()
+        except requests.RequestException as exc:
+            print(f"[Warning] Failed to send {provider} notification: {exc}. Message: {message}")

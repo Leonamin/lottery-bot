@@ -248,6 +248,8 @@ class Lotto645:
         result_data = {
             "data": "no winning data"
         }
+        latest_result = None
+        latest_round = -1
 
         try:
             api_url = "https://www.dhlottery.co.kr/mypage/selectMyLotteryledger.do"
@@ -288,9 +290,10 @@ class Lotto645:
                     money_raw = "0"
 
                 try:
-                    val = int(money_raw)
-                    money = f"{val:,} 원"
+                    money_value = int(money_raw)
+                    money = f"{money_value:,} 원"
                 except (ValueError, TypeError):
+                    money_value = 0
                     money = "0 원"
 
                 result_data = {
@@ -349,8 +352,18 @@ class Lotto645:
 
                 except (requests.RequestException, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
                     logger.error(f"[Error] Detail parse error (url={detail_url}, params={detail_params}): {e}")
-                
-                break
+
+                try:
+                    item_round = int(item.get("ltEpsd") or round_no)
+                except (TypeError, ValueError):
+                    item_round = -1
+
+                if money_value > 0:
+                    return result_data
+
+                if latest_result is None or item_round > latest_round:
+                    latest_result = result_data
+                    latest_round = item_round
  
                             
         except (requests.RequestException, json.JSONDecodeError, KeyError) as e:
@@ -359,7 +372,7 @@ class Lotto645:
             logger.error(f"[Error] Unexpected Lotto check error: {e}")
             raise
 
-        return result_data
+        return latest_result or result_data
     
 
     def _show_result(self, body: dict) -> None:

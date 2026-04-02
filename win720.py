@@ -269,6 +269,8 @@ class Win720:
         result_data = {
             "data": "no winning data"
         }
+        latest_result = None
+        latest_round = -1
 
         try:
             api_url = "https://www.dhlottery.co.kr/mypage/selectMyLotteryledger.do"
@@ -288,115 +290,125 @@ class Win720:
                     data = data.get("data", {})
                     
                     if data.get("list"):
-                        item = data["list"][0]
-                        
-                        purchased_date = item.get("eltOrdrDt", "-")
-                        round_no = item.get("ltEpsdView", "")
-                        money_raw = item.get("ltWnAmt", "0")
-                        if money_raw is None:
-                            money_raw = "0"
-                        
-                        if "회" in round_no:
-                            round_no = round_no.replace("회", "")
-                        
-                        try:
-                            val = int(money_raw)
-                            money = f"{val:,} 원"
-                        except (ValueError, TypeError):
-                            money = "0 원"
+                        for item in data["list"]:
+                            purchased_date = item.get("eltOrdrDt", "-")
+                            round_no = item.get("ltEpsdView", "")
+                            money_raw = item.get("ltWnAmt", "0")
+                            if money_raw is None:
+                                money_raw = "0"
                             
-                        result_data = {
-                            "round": round_no,
-                            "money": money,
-                            "purchased_date": purchased_date,
-                            "winning_date": item.get("epsdRflDt", "-"),
-                            "win720_details": []
-                        }
-                        
-                        try:
-                            detail_url = "https://www.dhlottery.co.kr/mypage/lottery720select.do"
-                            detail_params = {
-                                "ntslOrdrNo": item.get("ntslOrdrNo")
+                            if "회" in round_no:
+                                round_no = round_no.replace("회", "")
+                            
+                            try:
+                                money_value = int(money_raw)
+                                money = f"{money_value:,} 원"
+                            except (ValueError, TypeError):
+                                money_value = 0
+                                money = "0 원"
+                                
+                            result_data = {
+                                "round": round_no,
+                                "money": money,
+                                "purchased_date": purchased_date,
+                                "winning_date": item.get("epsdRflDt", "-"),
+                                "win720_details": []
                             }
                             
-                            res_detail = self.http_client.get(detail_url, params=detail_params, headers=headers)
-                            detail_data = res_detail.json()
-                            
-                            detail_data = detail_data.get("data", detail_data)
-                            
-                            win720_details = []
-                            
-                            if "list" in detail_data:
-                                for i, d_item in enumerate(detail_data["list"]):
-                                    label = common.SLOTS[i] if i < len(common.SLOTS) else "?"
-                                    
-                                    info_cn = d_item.get("ltGmInfoCn", "")
-                                    
-                                    rank = d_item.get("wnRnk")
-                                    if rank is None:
-                                        rank = 0
-                                    else:
-                                        try:
-                                            rank = int(rank)
-                                        except (ValueError, TypeError):
+                            try:
+                                detail_url = "https://www.dhlottery.co.kr/mypage/lottery720select.do"
+                                detail_params = {
+                                    "ntslOrdrNo": item.get("ntslOrdrNo")
+                                }
+                                
+                                res_detail = self.http_client.get(detail_url, params=detail_params, headers=headers)
+                                detail_data = res_detail.json()
+                                
+                                detail_data = detail_data.get("data", detail_data)
+                                
+                                win720_details = []
+                                
+                                if "list" in detail_data:
+                                    for i, d_item in enumerate(detail_data["list"]):
+                                        label = common.SLOTS[i] if i < len(common.SLOTS) else "?"
+                                        
+                                        info_cn = d_item.get("ltGmInfoCn", "")
+                                        
+                                        rank = d_item.get("wnRnk")
+                                        if rank is None:
                                             rank = 0
+                                        else:
+                                            try:
+                                                rank = int(rank)
+                                            except (ValueError, TypeError):
+                                                rank = 0
+                                                
+                                        status = "낙첨" if rank <= 0 else f"{rank}등"
+                                        
+                                        if ":" in info_cn:
+                                            parts = info_cn.split(":")
+                                            group = parts[0]
+                                            number_str = parts[1]
                                             
-                                    status = "0등" if rank == 0 else f"{rank}등"
-                                    
-                                    if ":" in info_cn:
-                                        parts = info_cn.split(":")
-                                        group = parts[0]
-                                        number_str = parts[1]
+                                            hl_count = 0
+                                            
+                                            if rank == 1:
+                                                hl_count = 6
+                                            elif rank == 2:
+                                                hl_count = 6
+                                            elif rank == 3:
+                                                hl_count = 5
+                                            elif rank == 4:
+                                                hl_count = 4
+                                            elif rank == 5:
+                                                hl_count = 3
+                                            elif rank == 6:
+                                                hl_count = 2
+                                            elif rank == 7:
+                                                hl_count = 1
+                                            
+                                            formatted_chars = []
+                                            digits = list(number_str)
+                                            L = len(digits)
+                                            
+                                            for idx, digit in enumerate(digits):
+                                                if idx >= (L - hl_count):
+                                                    formatted_chars.append(f"[{digit}]")
+                                                else:
+                                                    formatted_chars.append(f" {digit} ")
+                                            
+                                            formatted_num = " ".join(formatted_chars)
+                                            
+                                            label = f"{group}조"
+                                            
+                                            result_str = formatted_num
+                                        else:
+                                            label = "?"
+                                            result_str = info_cn
                                         
-                                        hl_count = 0 
-                                        hl_group = False
                                         
-                                        if rank == 1:
-                                            hl_count = 6
-                                            hl_group = True
-                                        elif rank == 2:
-                                            hl_count = 6
-                                        elif rank == 3:
-                                            hl_count = 5
-                                        elif rank == 4:
-                                            hl_count = 4
-                                        elif rank == 5:
-                                            hl_count = 3
-                                        elif rank == 6:
-                                            hl_count = 2
-                                        elif rank == 7:
-                                            hl_count = 1
+                                        win720_details.append({
+                                            "label": label,
+                                            "result": result_str,
+                                            "status": status
+                                        })
                                         
-                                        formatted_chars = []
-                                        digits = list(number_str)
-                                        L = len(digits)
-                                        
-                                        for idx, digit in enumerate(digits):
-                                            if idx >= (L - hl_count):
-                                                formatted_chars.append(f"[{digit}]")
-                                            else:
-                                                formatted_chars.append(f" {digit} ")
-                                        
-                                        formatted_num = " ".join(formatted_chars)
-                                        
-                                        label = f"{group}조"
-                                        
-                                        result_str = formatted_num
-                                    else:
-                                        label = "?"
-                                        result_str = info_cn
-                                    
-                                    
-                                    win720_details.append({
-                                        "label": label,
-                                        "result": result_str,
-                                        "status": status
-                                    })
-                                    
-                            result_data["win720_details"] = win720_details
+                                result_data["win720_details"] = win720_details
 
-                        except Exception as e:
-                            logger.error(f"[Error] Win720 detail error: {e}")
+                            except Exception as e:
+                                logger.error(f"[Error] Win720 detail error: {e}")
+
+                            try:
+                                item_round = int(item.get("ltEpsd") or round_no)
+                            except (TypeError, ValueError):
+                                item_round = -1
+
+                            if money_value > 0:
+                                return result_data
+
+                            if latest_result is None or item_round > latest_round:
+                                latest_result = result_data
+                                latest_round = item_round
                             
                 except Exception as e:
                      logger.error(f"[Error] Win720 list process error: {e}")
@@ -404,7 +416,7 @@ class Win720:
         except Exception as e:
             logger.error(f"[Error] Win720 check error: {e}")
 
-        return result_data
+        return latest_result or result_data
     
 
     def _show_result(self, body: dict) -> None:
