@@ -12,19 +12,19 @@ CRON_CMD_BUY="cd $REPO_DIR && $VENV_PYTHON controller.py buy >> $REPO_DIR/logs/b
 CRON_CMD_CHECK="cd $REPO_DIR && $VENV_PYTHON controller.py check >> $REPO_DIR/logs/check.log 2>&1"
 
 # 크론탭 라인 (KST 기준)
-#  로또 구매:   매주 월요일 19:00 (토요일 추첨 전 구매)
-#  당첨 확인:  매주 토요일 22:00 (20:35 추첨 후 결과 확인)
-CRON_BUY="0 19 * * 1 $CRON_CMD_BUY"
-CRON_CHECK="0 22 * * 6 $CRON_CMD_CHECK"
+#  로또 구매:   매주 월요일 10:00 UTC (= 19:00 KST)
+#  당첨 확인:  매주 토요일 13:00 UTC (= 22:00 KST)
+CRON_BUY="0 10 * * 1 $CRON_CMD_BUY"
+CRON_CHECK="0 13 * * 6 $CRON_CMD_CHECK"
 
 echo "========================================"
 echo "  Lottery Bot – Cron 설치"
 echo "========================================"
 echo ""
 echo "등록할 작업:"
-echo "  1) 로또 구매  → 매주 월요일 19:00 KST"
+echo "  1) 로또 구매  → 매주 월요일 10:00 UTC (19:00 KST)"
 echo "     $CRON_BUY"
-echo "  2) 당첨 확인  → 매주 토요일 22:00 KST"
+echo "  2) 당첨 확인  → 매주 토요일 13:00 UTC (22:00 KST)"
 echo "     $CRON_CHECK"
 echo ""
 
@@ -55,11 +55,10 @@ crontab -l 2>/dev/null | grep -v "controller.py" > "$TMP_CRON" || true
 
 {
     echo ""
-    echo "# Lottery Bot - Buy (every Monday 19:00 KST)"
-    echo "TZ=Asia/Seoul"
+    echo "# Lottery Bot - Buy (every Monday 10:00 UTC = 19:00 KST)"
     echo "$CRON_BUY"
     echo ""
-    echo "# Lottery Bot - Check winning (every Saturday 22:00 KST)"
+    echo "# Lottery Bot - Check winning (every Saturday 13:00 UTC = 22:00 KST)"
     echo "$CRON_CHECK"
 } >> "$TMP_CRON"
 
